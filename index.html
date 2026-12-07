@@ -144,7 +144,8 @@
     </div>
   </div>
 
-  <audio id="bgm" src="assets/audio/bgm.mp3" loop preload="auto"></audio>
+  <audio id="bgmA" src="assets/audio/bgm.mp3" loop preload="auto"></audio>
+  <audio id="bgmB" loop preload="auto"></audio>
   <audio id="nb" src="assets/audio/nianbai.mp3" preload="auto"></audio>
   <audio id="ambA" loop preload="auto"></audio>
   <audio id="ambB" loop preload="auto"></audio>
@@ -160,7 +161,7 @@ var bgA=$('bgA'), bgB=$('bgB'), bgFront=bgA, bgBack=bgB;
 var charsEl=$('chars'), dlg=$('dlg'), nameTag=$('nameTag'), textEl=$('text'), nextInd=$('nextInd');
 var choiceLayer=$('choiceLayer'), choiceQ=$('choiceQ'), choiceOpts=$('choiceOpts');
 var chCard=$('chCard'), toast=$('relicToast');
-var bgm=$('bgm'), nb=$('nb');
+var nb=$('nb');
 
 var SAVE_KEY='hxhred_save_v1', RELIC_KEY='hxhred_relics_v1', CH_KEY='hxhred_maxch_v1';
 
@@ -169,7 +170,7 @@ var state = {
   chars: {},            // pos -> {c,e}
   bg: null,
   amb: null, ambV: 1,   // 当前环境音 id 与相对音量
-  bgmCh: true,          // BGM 只在序章
+  bgmTrack: 'bgm',      // 当前 BGM 轨道：bgm=序章 / march=一~三章 / home=四章
   nbMute: false,        // 念信原音期间，其余声音全停
   relics: loadJSON(RELIC_KEY, []),
   maxChapter: parseInt(localStorage.getItem(CH_KEY)||'-1', 10),
@@ -260,7 +261,19 @@ function finishType(){
 
 /* ---------- 音频 ---------- */
 var musicOn = true, nbMode = false;
-bgm.volume = 0.5;
+/* BGM：双通道交叉淡化，按章节换轨道。增益以序章 0.5 为基准：march 0.35 倍、home 0.4 倍，垫在环境音之下 */
+var bgmA=$('bgmA'), bgmB=$('bgmB'), bgmFront=bgmA, bgmBack=bgmB;
+bgmFront.dataset.track = 'bgm';
+bgmFront.volume = 0.5;
+var BGM_FILES = { bgm:'bgm.mp3', march:'bgm-march.mp3', home:'bgm-home.mp3' };
+var BGM_GAIN = { bgm:0.5, march:0.175, home:0.2 };
+function trackForChapter(n){ return n === 0 ? 'bgm' : (n >= 4 ? 'home' : 'march'); }
+function deriveTrackFromStack(stack){
+  if (!stack || !stack.length) return 'bgm';
+  var idx = stack[0].i || 0, n = 0;
+  for (var i = 0; i <= idx && i < SCRIPT.length; i++){ if (SCRIPT[i].t === 'ch') n = SCRIPT[i].n; }
+  return trackForChapter(n);
+}
 var ambA=$('ambA'), ambB=$('ambB'), ambFront=ambA, ambBack=ambB;
 var sfxEl=$('sfxA');
 function fadeTo(audio, target, ms, done){
@@ -271,12 +284,38 @@ function fadeTo(audio, target, ms, done){
     if (n >= steps){ clearInterval(iv); if (done) done(); }
   }, stepMs);
 }
-function bgmTarget(){ return (musicOn && !nbMode && state.bgmCh) ? 0.5 : 0; }
-function applyBgm(){ fadeTo(bgm, bgmTarget(), 600); }
+function bgmTarget(){ return (musicOn && !nbMode && state.bgmTrack) ? (BGM_GAIN[state.bgmTrack] || 0.5) : 0; }
+function applyBgm(ms){ fadeTo(bgmFront, bgmTarget(), ms || 600); }
 function startBgm(){
-  if (!state.bgmCh){ applyBgm(); return; }
-  if (bgm.paused){ var p = bgm.play(); if (p && p.catch) p.catch(function(){}); }
+  if (!state.bgmTrack){ applyBgm(); return; }
+  if (bgmFront.dataset.track !== state.bgmTrack){
+    bgmFront.src = 'assets/audio/' + BGM_FILES[state.bgmTrack];
+    bgmFront.dataset.track = state.bgmTrack;
+  }
+  if (bgmFront.paused){ var p = bgmFront.play(); if (p && p.catch) p.catch(function(){}); }
   applyBgm();
+}
+function setBgmTrack(id){
+  if (state.bgmTrack === id){ applyBgm(900); return; }
+  state.bgmTrack = id;
+  if (!id){
+    var old0 = bgmFront;
+    fadeTo(old0, 0, 900, function(){ old0.pause(); });
+    return;
+  }
+  if (bgmFront.dataset.track === id){
+    if (bgmFront.paused){ var p0 = bgmFront.play(); if (p0 && p0.catch) p0.catch(function(){}); }
+    applyBgm(1200);
+    return;
+  }
+  bgmBack.src = 'assets/audio/' + BGM_FILES[id];
+  bgmBack.dataset.track = id;
+  bgmBack.volume = 0;
+  var p = bgmBack.play(); if (p && p.catch) p.catch(function(){});
+  fadeTo(bgmBack, bgmTarget(), 1500);
+  var oldF = bgmFront;
+  fadeTo(oldF, 0, 1500, function(){ oldF.pause(); });
+  bgmFront = bgmBack; bgmBack = oldF;
 }
 /* 环境音：双通道交叉淡化，约 1.5 秒 */
 var AMB_BASE = 0.22;
@@ -384,7 +423,7 @@ function saveProgress(){
     bg: state.bg,
     amb: state.amb,
     ambV: state.ambV,
-    bgmCh: state.bgmCh
+    bgmTrack: state.bgmTrack
   });
 }
 function clearProgress(){ localStorage.removeItem(SAVE_KEY); }
@@ -417,8 +456,7 @@ function run(){
         curFrame().i++; continue;
       case 'ch': {
         if (step.n > state.maxChapter){ state.maxChapter = step.n; localStorage.setItem(CH_KEY, String(step.n)); }
-        state.bgmCh = (step.n === 0);
-        if (!state.bgmCh){ fadeTo(bgm, 0, 900, function(){ bgm.pause(); }); }
+        setBgmTrack(trackForChapter(step.n));
         curFrame().i++;
         showChapterCard(step.n);
         saveProgress();
@@ -514,7 +552,9 @@ function enterGame(){
 }
 function startAtChapter(n){
   state.stack = [{path: [], i: chapterStartIndex(n)}];
-  state.chars = {}; state.bg = null; state.amb = null; state.ambV = 1; state.bgmCh = (n === 0); hideAll();
+  state.chars = {}; state.bg = null; state.amb = null; state.ambV = 1; state.bgmTrack = trackForChapter(n);
+  bgmFront.volume = 0; bgmFront.pause(); bgmBack.volume = 0; bgmBack.pause();
+  hideAll();
   enterGame();
   run();
 }
@@ -535,7 +575,9 @@ $('btnContinue').addEventListener('click', function(){
   if (!sv){ return; }
   state.stack = sv.stack; state.chars = sv.chars || {}; state.bg = null;
   state.amb = sv.amb || null; state.ambV = sv.ambV || 1;
-  state.bgmCh = (sv.bgmCh !== undefined) ? sv.bgmCh : (state.maxChapter < 1);
+  state.bgmTrack = (sv.bgmTrack !== undefined && sv.bgmTrack !== null) ? sv.bgmTrack
+    : (sv.bgmCh !== undefined ? (sv.bgmCh ? 'bgm' : deriveTrackFromStack(sv.stack))
+                               : deriveTrackFromStack(sv.stack));
   enterGame();
   if (sv.bg) setBg(sv.bg);
   renderChars();
