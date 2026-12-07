@@ -19,6 +19,7 @@
   .char.speak { filter:brightness(1) saturate(1); }
   .char.pos-l { left:1%; } .char.pos-c { left:50%; transform:translateX(-50%) translateY(8px); } .char.pos-c.on { transform:translateX(-50%) translateY(0); }
   .char.pos-r { right:1%; }
+  #chars.duo .char { height:54%; max-width:55%; }
   /* 顶栏 */
   #topbar { position:absolute; top:0; left:0; right:0; display:flex; justify-content:flex-end; gap:8px; padding:calc(8px + env(safe-area-inset-top)) 10px 8px; z-index:30; }
   .tbtn { background:rgba(12,10,9,.55); border:1px solid rgba(216,210,196,.25); color:#cfc8b8; font-family:inherit; font-size:13px; letter-spacing:.15em; padding:6px 11px; border-radius:3px; cursor:pointer; backdrop-filter:blur(3px); }
@@ -29,6 +30,7 @@
   #box { background:rgba(10,8,7,.82); border:1px solid rgba(216,210,196,.22); border-radius:4px; padding:20px 18px 16px; min-height:118px; backdrop-filter:blur(4px); }
   #text { font-size:17px; line-height:1.85; letter-spacing:.04em; color:#ddd6c6; min-height:62px; white-space:pre-wrap; word-break:break-all; }
   #text.letter { color:#e9e2cf; text-align:center; font-size:18px; letter-spacing:.12em; }
+  #text.mono { font-style:italic; color:#a79d86; }
   #nextInd { text-align:right; font-size:11px; color:#8d8574; height:14px; animation:blink 1.4s infinite; }
   @keyframes blink { 0%,100%{opacity:.15} 50%{opacity:.85} }
   /* 抉择 */
@@ -144,6 +146,9 @@
 
   <audio id="bgm" src="assets/audio/bgm.mp3" loop preload="auto"></audio>
   <audio id="nb" src="assets/audio/nianbai.mp3" preload="auto"></audio>
+  <audio id="ambA" loop preload="auto"></audio>
+  <audio id="ambB" loop preload="auto"></audio>
+  <audio id="sfxA" preload="auto"></audio>
 </div>
 
 <script src="story.js"></script>
@@ -163,6 +168,9 @@ var state = {
   stack: [],            // frames: {path:[], i:0}
   chars: {},            // pos -> {c,e}
   bg: null,
+  amb: null, ambV: 1,   // 当前环境音 id 与相对音量
+  bgmCh: true,          // BGM 只在序章
+  nbMute: false,        // 念信原音期间，其余声音全停
   relics: loadJSON(RELIC_KEY, []),
   maxChapter: parseInt(localStorage.getItem(CH_KEY)||'-1', 10),
   playing: false,
@@ -170,6 +178,7 @@ var state = {
   awaitingChoice: false,
   finished: false
 };
+window.__hxhState = state;
 
 function loadJSON(k, dft){ try { var v=localStorage.getItem(k); return v?JSON.parse(v):dft; } catch(e){ return dft; } }
 function saveJSON(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
@@ -207,10 +216,12 @@ function setBg(img){
 function renderChars(){
   charsEl.innerHTML = '';
   var positions = Object.keys(state.chars);
+  charsEl.classList.toggle('duo', positions.length >= 2);
   positions.forEach(function(pos){
     var ch = state.chars[pos];
     var img = document.createElement('img');
     img.className = 'char on pos-' + pos + (positions.length===1 || state.speaking===pos ? ' speak' : '');
+    img.style.zIndex = (state.speaking===pos ? 3 : 1);
     img.src = 'assets/char/' + ch.c + '-' + ch.e + '.webp';
     img.alt = '';
     charsEl.appendChild(img);
@@ -226,9 +237,9 @@ function showChar(c, e, p){
 function hideAll(){ state.chars = {}; state.speaking = null; renderChars(); }
 
 /* ---------- 文字 ---------- */
-function typeText(txt, letter){
+function typeText(txt, letter, mono){
   state.fullText = txt;
-  textEl.className = letter ? 'letter' : '';
+  textEl.className = letter ? 'letter' : (mono ? 'mono' : '');
   textEl.textContent = '';
   nextInd.style.visibility = 'hidden';
   state.typing = true;
@@ -250,6 +261,8 @@ function finishType(){
 /* ---------- 音频 ---------- */
 var musicOn = true, nbMode = false;
 bgm.volume = 0.5;
+var ambA=$('ambA'), ambB=$('ambB'), ambFront=ambA, ambBack=ambB;
+var sfxEl=$('sfxA');
 function fadeTo(audio, target, ms, done){
   var stepMs = 50, steps = Math.max(1, Math.round(ms/stepMs));
   var start = audio.volume, delta = (target - start)/steps, n = 0;
@@ -258,14 +271,63 @@ function fadeTo(audio, target, ms, done){
     if (n >= steps){ clearInterval(iv); if (done) done(); }
   }, stepMs);
 }
-function bgmTarget(){ return (musicOn && !nbMode) ? 0.5 : 0; }
+function bgmTarget(){ return (musicOn && !nbMode && state.bgmCh) ? 0.5 : 0; }
 function applyBgm(){ fadeTo(bgm, bgmTarget(), 600); }
-function startBgm(){ if (bgm.paused){ var p = bgm.play(); if (p && p.catch) p.catch(function(){}); } applyBgm(); }
+function startBgm(){
+  if (!state.bgmCh){ applyBgm(); return; }
+  if (bgm.paused){ var p = bgm.play(); if (p && p.catch) p.catch(function(){}); }
+  applyBgm();
+}
+/* 环境音：双通道交叉淡化，约 1.5 秒 */
+var AMB_BASE = 0.22;
+function ambTarget(){ return (musicOn && state.amb && !state.nbMute) ? AMB_BASE * (state.ambV || 1) : 0; }
+function applyAmb(ms){
+  var el = ambFront;
+  fadeTo(el, ambTarget(), ms || 1500, function(){ if (ambTarget() === 0) el.pause(); });
+}
+function setAmb(id, v){
+  state.nbMute = false; // 新的环境音指令结束念信静音
+  if (!id){
+    state.amb = null; state.ambV = 1;
+    applyAmb(1200);
+    return;
+  }
+  if (state.amb === id){
+    state.ambV = v || 1;
+    if (ambFront.paused){ var pp = ambFront.play(); if (pp && pp.catch) pp.catch(function(){}); }
+    applyAmb(900);
+    return;
+  }
+  state.amb = id; state.ambV = v || 1;
+  ambBack.src = 'assets/audio/amb-' + id + '.mp3';
+  ambBack.volume = 0;
+  var p = ambBack.play(); if (p && p.catch) p.catch(function(){});
+  fadeTo(ambBack, ambTarget(), 1500);
+  var old = ambFront;
+  fadeTo(old, 0, 1500, function(){ old.pause(); });
+  ambFront = ambBack; ambBack = old;
+}
+function restoreAmb(){
+  if (!state.amb) return;
+  ambFront.src = 'assets/audio/amb-' + state.amb + '.mp3';
+  ambFront.volume = ambTarget();
+  if (ambTarget() > 0){ var p = ambFront.play(); if (p && p.catch) p.catch(function(){}); }
+}
+function playSfx(name){
+  if (!musicOn || nbMode || state.nbMute) return;
+  try {
+    sfxEl.src = 'assets/audio/sfx-' + name + '.mp3';
+    sfxEl.volume = 0.9;
+    var p = sfxEl.play(); if (p && p.catch) p.catch(function(){});
+  } catch(e){}
+}
 $('btnMusic').addEventListener('click', function(ev){
   ev.stopPropagation();
   musicOn = !musicOn;
   $('btnMusic').classList.toggle('off', !musicOn);
+  nb.volume = musicOn ? 1 : 0;
   startBgm();
+  applyAmb(600);
 });
 
 /* ---------- 遗物 ---------- */
@@ -319,7 +381,10 @@ function saveProgress(){
   saveJSON(SAVE_KEY, {
     stack: state.stack,
     chars: state.chars,
-    bg: state.bg
+    bg: state.bg,
+    amb: state.amb,
+    ambV: state.ambV,
+    bgmCh: state.bgmCh
   });
 }
 function clearProgress(){ localStorage.removeItem(SAVE_KEY); }
@@ -344,12 +409,16 @@ function run(){
       case 'show': showChar(step.c, step.e, step.p||'c'); curFrame().i++; continue;
       case 'hideall': hideAll(); curFrame().i++; continue;
       case 'relic': gainRelic(step.id); curFrame().i++; continue;
+      case 'amb': setAmb(step.a || null, step.v); curFrame().i++; continue;
+      case 'sfx': playSfx(step.a); curFrame().i++; continue;
       case 'audio':
-        if (step.act === 'nb_on'){ nbMode = true; applyBgm(); try{ nb.currentTime = 0; var pr = nb.play(); if (pr && pr.catch) pr.catch(function(){}); }catch(e){} }
+        if (step.act === 'nb_on'){ nbMode = true; state.nbMute = true; nb.volume = musicOn ? 1 : 0; applyBgm(); applyAmb(600); try{ nb.currentTime = 0; var pr = nb.play(); if (pr && pr.catch) pr.catch(function(){}); }catch(e){} }
         if (step.act === 'nb_off'){ nbMode = false; applyBgm(); }
         curFrame().i++; continue;
       case 'ch': {
         if (step.n > state.maxChapter){ state.maxChapter = step.n; localStorage.setItem(CH_KEY, String(step.n)); }
+        state.bgmCh = (step.n === 0);
+        if (!state.bgmCh){ fadeTo(bgm, 0, 900, function(){ bgm.pause(); }); }
         curFrame().i++;
         showChapterCard(step.n);
         saveProgress();
@@ -369,6 +438,12 @@ function run(){
         if (step.c){ showChar(step.c, step.e, step.p||'c'); }
         else { state.speaking = null; renderChars(); }
         showDlg(); typeText(step.x, !!step.letter);
+        saveProgress();
+        return;
+      case 'm':
+        nameTag.textContent = '哋哋（心）';
+        nameTag.style.display = 'block';
+        showDlg(); typeText(step.x, false, true);
         saveProgress();
         return;
       default: curFrame().i++; continue;
@@ -439,7 +514,7 @@ function enterGame(){
 }
 function startAtChapter(n){
   state.stack = [{path: [], i: chapterStartIndex(n)}];
-  state.chars = {}; state.bg = null; hideAll();
+  state.chars = {}; state.bg = null; state.amb = null; state.ambV = 1; state.bgmCh = (n === 0); hideAll();
   enterGame();
   run();
 }
@@ -459,9 +534,12 @@ $('btnContinue').addEventListener('click', function(){
   var sv = loadJSON(SAVE_KEY, null);
   if (!sv){ return; }
   state.stack = sv.stack; state.chars = sv.chars || {}; state.bg = null;
+  state.amb = sv.amb || null; state.ambV = sv.ambV || 1;
+  state.bgmCh = (sv.bgmCh !== undefined) ? sv.bgmCh : (state.maxChapter < 1);
   enterGame();
   if (sv.bg) setBg(sv.bg);
   renderChars();
+  restoreAmb();
   run();
 });
 $('btnTitleChapters').addEventListener('click', openChapters);
