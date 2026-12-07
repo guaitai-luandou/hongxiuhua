@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>《红绣花》Red</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { height:100%; background:#060505; overflow:hidden; }
+  body { font-family:"Songti SC","STSong","Noto Serif SC",serif; color:#d8d2c4; }
+  #stage { position:relative; width:100%; height:100%; max-width:480px; margin:0 auto; background:#000; overflow:hidden; touch-action:manipulation; user-select:none; -webkit-user-select:none; }
+  .bgimg { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0; transition:opacity .9s ease; }
+  .bgimg.on { opacity:1; }
+  #shade { position:absolute; inset:0; background:linear-gradient(to bottom, rgba(0,0,0,.25) 0%, rgba(0,0,0,0) 30%, rgba(0,0,0,0) 55%, rgba(0,0,0,.55) 100%); pointer-events:none; }
+  /* 立绘 */
+  #chars { position:absolute; inset:0; pointer-events:none; }
+  .char { position:absolute; bottom:0; height:64%; max-width:78%; object-fit:contain; object-position:bottom; opacity:0; transform:translateY(8px); transition:opacity .45s ease, transform .45s ease, filter .3s ease; filter:brightness(.62) saturate(.85); }
+  .char.on { opacity:1; transform:translateY(0); }
+  .char.speak { filter:brightness(1) saturate(1); }
+  .char.pos-l { left:1%; } .char.pos-c { left:50%; transform:translateX(-50%) translateY(8px); } .char.pos-c.on { transform:translateX(-50%) translateY(0); }
+  .char.pos-r { right:1%; }
+  /* 顶栏 */
+  #topbar { position:absolute; top:0; left:0; right:0; display:flex; justify-content:flex-end; gap:8px; padding:calc(8px + env(safe-area-inset-top)) 10px 8px; z-index:30; }
+  .tbtn { background:rgba(12,10,9,.55); border:1px solid rgba(216,210,196,.25); color:#cfc8b8; font-family:inherit; font-size:13px; letter-spacing:.15em; padding:6px 11px; border-radius:3px; cursor:pointer; backdrop-filter:blur(3px); }
+  .tbtn.off { color:#6f6a5e; text-decoration:line-through; }
+  /* 对话框 */
+  #dlg { position:absolute; left:0; right:0; bottom:0; z-index:20; padding:0 14px calc(14px + env(safe-area-inset-bottom)); cursor:pointer; }
+  #nameTag { display:none; position:relative; z-index:2; background:#2a2320; border:1px solid rgba(216,210,196,.35); color:#e6ddc9; font-size:14px; letter-spacing:.3em; padding:4px 14px 4px 17px; border-radius:2px; margin-bottom:-9px; margin-left:8px; width:max-content; max-width:70%; }
+  #box { background:rgba(10,8,7,.82); border:1px solid rgba(216,210,196,.22); border-radius:4px; padding:20px 18px 16px; min-height:118px; backdrop-filter:blur(4px); }
+  #text { font-size:17px; line-height:1.85; letter-spacing:.04em; color:#ddd6c6; min-height:62px; white-space:pre-wrap; word-break:break-all; }
+  #text.letter { color:#e9e2cf; text-align:center; font-size:18px; letter-spacing:.12em; }
+  #nextInd { text-align:right; font-size:11px; color:#8d8574; height:14px; animation:blink 1.4s infinite; }
+  @keyframes blink { 0%,100%{opacity:.15} 50%{opacity:.85} }
+  /* 抉择 */
+  #choiceLayer { position:absolute; inset:0; z-index:40; display:none; flex-direction:column; justify-content:center; align-items:center; gap:14px; background:rgba(4,3,3,.72); padding:24px; }
+  #choiceQ { font-size:15px; line-height:1.9; color:#b7b09e; text-align:center; max-width:86%; margin-bottom:10px; letter-spacing:.05em; }
+  .opt { width:84%; max-width:340px; background:rgba(24,20,17,.92); border:1px solid rgba(216,210,196,.4); color:#e2dac8; font-family:inherit; font-size:16px; letter-spacing:.12em; padding:14px 10px; border-radius:3px; cursor:pointer; text-align:center; }
+  .opt:active { background:rgba(64,52,40,.92); }
+  /* 章节卡 */
+  #chCard { position:absolute; inset:0; z-index:50; background:#050404; display:none; flex-direction:column; justify-content:center; align-items:center; gap:14px; opacity:0; transition:opacity .8s ease; }
+  #chCard .no { font-size:13px; letter-spacing:.6em; color:#7d7666; text-indent:.6em; }
+  #chCard .ti { font-size:34px; letter-spacing:.45em; text-indent:.45em; color:#ddd5c1; }
+  #chCard .line { width:44px; height:1px; background:#6d675a; }
+  #chCard .sub { font-size:19px; letter-spacing:.8em; text-indent:.8em; color:#a39a86; }
+  /* 遗物提示 */
+  #relicToast { position:absolute; top:16%; left:50%; transform:translateX(-50%) translateY(-8px); z-index:45; background:rgba(14,12,10,.9); border:1px solid rgba(190,170,130,.45); color:#d9cfb4; padding:12px 22px; border-radius:3px; text-align:center; opacity:0; pointer-events:none; transition:opacity .6s ease, transform .6s ease; }
+  #relicToast.on { opacity:1; transform:translateX(-50%) translateY(0); }
+  #relicToast .rt1 { font-size:11px; letter-spacing:.5em; text-indent:.5em; color:#9a8f76; margin-bottom:5px; }
+  #relicToast .rt2 { font-size:16px; letter-spacing:.25em; text-indent:.25em; }
+  /* 面板 */
+  .panel { position:absolute; inset:0; z-index:60; background:rgba(5,4,4,.94); display:none; flex-direction:column; padding:calc(20px + env(safe-area-inset-top)) 22px calc(20px + env(safe-area-inset-bottom)); }
+  .panel h2 { font-size:19px; letter-spacing:.5em; text-indent:.5em; text-align:center; color:#d9d1bd; font-weight:normal; margin-bottom:6px; }
+  .panel .psub { text-align:center; font-size:12px; letter-spacing:.3em; color:#7d7666; margin-bottom:20px; }
+  .panel .body { flex:1; overflow-y:auto; }
+  .panel .closeB { margin-top:16px; align-self:center; background:none; border:1px solid rgba(216,210,196,.35); color:#cfc8b8; font-family:inherit; font-size:14px; letter-spacing:.4em; text-indent:.4em; padding:10px 34px; border-radius:3px; cursor:pointer; }
+  .relicItem { border:1px solid rgba(216,210,196,.16); background:rgba(22,19,16,.7); padding:13px 15px; margin-bottom:10px; border-radius:3px; }
+  .relicItem .rn { font-size:15px; letter-spacing:.2em; color:#ddd5c1; margin-bottom:5px; }
+  .relicItem .rd { font-size:13px; line-height:1.75; color:#a79e8a; }
+  .relicItem.locked .rn { color:#5d584e; }
+  .relicItem.locked .rd { color:#55524a; }
+  .chItem { display:flex; justify-content:space-between; align-items:center; border:1px solid rgba(216,210,196,.16); background:rgba(22,19,16,.7); padding:15px 16px; margin-bottom:10px; border-radius:3px; cursor:pointer; }
+  .chItem .ct { font-size:16px; letter-spacing:.25em; color:#ddd5c1; }
+  .chItem .cs { font-size:13px; letter-spacing:.3em; color:#8d8574; }
+  .chItem.locked { opacity:.38; cursor:default; }
+  /* 标题 / 结局 */
+  #titleScr, #endScr { position:absolute; inset:0; z-index:70; display:none; flex-direction:column; align-items:center; }
+  #titleScr .cover, #endScr .cover { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+  #titleScr .veil, #endScr .veil { position:absolute; inset:0; background:linear-gradient(to bottom, rgba(0,0,0,.45), rgba(0,0,0,.15) 40%, rgba(0,0,0,.78)); }
+  #titleScr .inner, #endScr .inner { position:relative; z-index:2; flex:1; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; padding-bottom:calc(52px + env(safe-area-inset-bottom)); width:100%; }
+  .gameTitle { font-size:56px; letter-spacing:.32em; text-indent:.32em; color:#e8e1cf; text-shadow:0 2px 22px rgba(0,0,0,.9); font-weight:normal; }
+  .gameTitleEn { font-size:15px; letter-spacing:.9em; text-indent:.9em; color:#b3a98f; margin-top:8px; text-shadow:0 1px 10px rgba(0,0,0,.9); }
+  .titleBtns { margin-top:42px; display:flex; flex-direction:column; gap:13px; align-items:center; }
+  .mbtn { width:210px; background:rgba(10,8,7,.66); border:1px solid rgba(216,210,196,.45); color:#e2dac8; font-family:inherit; font-size:16px; letter-spacing:.5em; text-indent:.5em; padding:12px 0; border-radius:3px; cursor:pointer; backdrop-filter:blur(3px); }
+  .mbtn:active { background:rgba(64,52,40,.8); }
+  .mbtn.disabled { opacity:.35; }
+  #endScr .fin { font-size:15px; letter-spacing:.5em; text-indent:.5em; color:#b7b09e; margin-top:14px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <img class="bgimg" id="bgA" alt="">
+  <img class="bgimg" id="bgB" alt="">
+  <div id="shade"></div>
+  <div id="chars"></div>
+
+  <div id="topbar" style="display:none">
+    <button class="tbtn" id="btnMusic">音乐</button>
+    <button class="tbtn" id="btnRelics">遗物</button>
+    <button class="tbtn" id="btnChapters">章节</button>
+    <button class="tbtn" id="btnTitle">标题</button>
+  </div>
+
+  <div id="relicToast"><div class="rt1">获 得 遗 物</div><div class="rt2"></div></div>
+
+  <div id="dlg" style="display:none">
+    <div id="nameTag"></div>
+    <div id="box"><div id="text"></div><div id="nextInd">▼</div></div>
+  </div>
+
+  <div id="choiceLayer"><div id="choiceQ"></div><div id="choiceOpts" style="display:flex;flex-direction:column;gap:14px;align-items:center;width:100%"></div></div>
+
+  <div id="chCard"><div class="no"></div><div class="ti"></div><div class="line"></div><div class="sub"></div></div>
+
+  <div class="panel" id="relicPanel">
+    <h2>遗 物</h2><div class="psub">哋 哋 带 回 来 的 东 西</div>
+    <div class="body" id="relicList"></div>
+    <button class="closeB" data-close>返回</button>
+  </div>
+
+  <div class="panel" id="chPanel">
+    <h2>章 节</h2><div class="psub">《 红 绣 花 》Red</div>
+    <div class="body" id="chList"></div>
+    <button class="closeB" data-close>返回</button>
+  </div>
+
+  <div id="titleScr">
+    <img class="cover" src="assets/bg/m_cover.jpg" alt="">
+    <div class="veil"></div>
+    <div class="inner">
+      <div class="gameTitle">红绣花</div>
+      <div class="gameTitleEn">RED</div>
+      <div class="titleBtns">
+        <button class="mbtn" id="btnStart">开始</button>
+        <button class="mbtn" id="btnContinue">继续</button>
+        <button class="mbtn" id="btnTitleChapters">章节</button>
+        <button class="mbtn" id="btnTitleRelics">遗物</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="endScr">
+    <img class="cover" src="assets/bg/paddy.jpg" alt="">
+    <div class="veil"></div>
+    <div class="inner">
+      <div class="gameTitle" style="font-size:40px">红绣花</div>
+      <div class="gameTitleEn">RED</div>
+      <div class="fin">全 文 完</div>
+      <div class="titleBtns">
+        <button class="mbtn" id="btnEndRelics">遗物</button>
+        <button class="mbtn" id="btnEndTitle">回到标题</button>
+      </div>
+    </div>
+  </div>
+
+  <audio id="bgm" src="assets/audio/bgm.mp3" loop preload="auto"></audio>
+  <audio id="nb" src="assets/audio/nianbai.mp3" preload="auto"></audio>
+</div>
+
+<script src="story.js"></script>
+<script>
+(function(){
+'use strict';
+var $ = function(id){ return document.getElementById(id); };
+var bgA=$('bgA'), bgB=$('bgB'), bgFront=bgA, bgBack=bgB;
+var charsEl=$('chars'), dlg=$('dlg'), nameTag=$('nameTag'), textEl=$('text'), nextInd=$('nextInd');
+var choiceLayer=$('choiceLayer'), choiceQ=$('choiceQ'), choiceOpts=$('choiceOpts');
+var chCard=$('chCard'), toast=$('relicToast');
+var bgm=$('bgm'), nb=$('nb');
+
+var SAVE_KEY='hxhred_save_v1', RELIC_KEY='hxhred_relics_v1', CH_KEY='hxhred_maxch_v1';
+
+var state = {
+  stack: [],            // frames: {path:[], i:0}
+  chars: {},            // pos -> {c,e}
+  bg: null,
+  relics: loadJSON(RELIC_KEY, []),
+  maxChapter: parseInt(localStorage.getItem(CH_KEY)||'-1', 10),
+  playing: false,
+  typing: false, typeTimer: null, fullText: '',
+  awaitingChoice: false,
+  finished: false
+};
+
+function loadJSON(k, dft){ try { var v=localStorage.getItem(k); return v?JSON.parse(v):dft; } catch(e){ return dft; } }
+function saveJSON(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
+
+/* ---------- 剧本定位 ---------- */
+function resolveArr(path){
+  var arr = SCRIPT;
+  for (var k=0; k<path.length; k+=2){ arr = arr[path[k]].opts[path[k+1]].steps; }
+  return arr;
+}
+function curFrame(){ return state.stack[state.stack.length-1]; }
+function curStep(){
+  var f = curFrame(); if(!f) return null;
+  var arr = resolveArr(f.path);
+  return f.i < arr.length ? arr[f.i] : undefined; // undefined = 本层结束
+}
+function chapterStartIndex(n){
+  for (var i=0;i<SCRIPT.length;i++){ if (SCRIPT[i].t==='ch' && SCRIPT[i].n===n) return i; }
+  return 0;
+}
+
+/* ---------- 画面 ---------- */
+function setBg(img){
+  if (state.bg === img) return;
+  state.bg = img;
+  var src = 'assets/bg/' + img + '.jpg';
+  bgBack.src = src;
+  bgBack.onload = function(){
+    bgBack.classList.add('on'); bgFront.classList.remove('on');
+    var t = bgFront; bgFront = bgBack; bgBack = t;
+  };
+  // 若图片已缓存 onload 可能不触发的兜底
+  if (bgBack.complete && bgBack.naturalWidth) bgBack.onload();
+}
+function renderChars(){
+  charsEl.innerHTML = '';
+  var positions = Object.keys(state.chars);
+  positions.forEach(function(pos){
+    var ch = state.chars[pos];
+    var img = document.createElement('img');
+    img.className = 'char on pos-' + pos + (positions.length===1 || state.speaking===pos ? ' speak' : '');
+    img.src = 'assets/char/' + ch.c + '-' + ch.e + '.webp';
+    img.alt = '';
+    charsEl.appendChild(img);
+  });
+}
+function showChar(c, e, p){
+  // 同一人物换位时先清掉旧位置
+  Object.keys(state.chars).forEach(function(pos){ if (state.chars[pos].c===c) delete state.chars[pos]; });
+  state.chars[p] = {c:c, e:e};
+  state.speaking = p;
+  renderChars();
+}
+function hideAll(){ state.chars = {}; state.speaking = null; renderChars(); }
+
+/* ---------- 文字 ---------- */
+function typeText(txt, letter){
+  state.fullText = txt;
+  textEl.className = letter ? 'letter' : '';
+  textEl.textContent = '';
+  nextInd.style.visibility = 'hidden';
+  state.typing = true;
+  var i = 0;
+  clearInterval(state.typeTimer);
+  state.typeTimer = setInterval(function(){
+    i++;
+    textEl.textContent = txt.slice(0, i);
+    if (i >= txt.length) finishType();
+  }, 30);
+}
+function finishType(){
+  clearInterval(state.typeTimer);
+  state.typing = false;
+  textEl.textContent = state.fullText;
+  nextInd.style.visibility = 'visible';
+}
+
+/* ---------- 音频 ---------- */
+var musicOn = true, nbMode = false;
+bgm.volume = 0.5;
+function fadeTo(audio, target, ms, done){
+  var stepMs = 50, steps = Math.max(1, Math.round(ms/stepMs));
+  var start = audio.volume, delta = (target - start)/steps, n = 0;
+  var iv = setInterval(function(){
+    n++; audio.volume = Math.min(1, Math.max(0, start + delta*n));
+    if (n >= steps){ clearInterval(iv); if (done) done(); }
+  }, stepMs);
+}
+function bgmTarget(){ return (musicOn && !nbMode) ? 0.5 : 0; }
+function applyBgm(){ fadeTo(bgm, bgmTarget(), 600); }
+function startBgm(){ if (bgm.paused){ var p = bgm.play(); if (p && p.catch) p.catch(function(){}); } applyBgm(); }
+$('btnMusic').addEventListener('click', function(ev){
+  ev.stopPropagation();
+  musicOn = !musicOn;
+  $('btnMusic').classList.toggle('off', !musicOn);
+  startBgm();
+});
+
+/* ---------- 遗物 ---------- */
+function gainRelic(id){
+  if (state.relics.indexOf(id) === -1){
+    state.relics.push(id);
+    saveJSON(RELIC_KEY, state.relics);
+    toast.querySelector('.rt2').textContent = RELICS[id].name;
+    toast.classList.add('on');
+    setTimeout(function(){ toast.classList.remove('on'); }, 2600);
+  }
+}
+function openRelics(){
+  var list = $('relicList'); list.innerHTML = '';
+  Object.keys(RELICS).forEach(function(id){
+    var got = state.relics.indexOf(id) !== -1;
+    var d = document.createElement('div');
+    d.className = 'relicItem' + (got ? '' : ' locked');
+    d.innerHTML = '<div class="rn"></div><div class="rd"></div>';
+    d.querySelector('.rn').textContent = got ? RELICS[id].name : '？？？';
+    d.querySelector('.rd').textContent = got ? RELICS[id].desc : '还没有带回来。';
+    list.appendChild(d);
+  });
+  $('relicPanel').style.display = 'flex';
+}
+
+/* ---------- 章节 ---------- */
+function openChapters(){
+  var list = $('chList'); list.innerHTML = '';
+  CHAPTERS.forEach(function(ch){
+    var unlocked = ch.n <= state.maxChapter;
+    var d = document.createElement('div');
+    d.className = 'chItem' + (unlocked ? '' : ' locked');
+    d.innerHTML = '<span class="ct"></span><span class="cs"></span>';
+    d.querySelector('.ct').textContent = ch.title;
+    d.querySelector('.cs').textContent = unlocked ? ch.sub : '未至';
+    if (unlocked){
+      d.addEventListener('click', function(){
+        $('chPanel').style.display = 'none';
+        startAtChapter(ch.n);
+      });
+    }
+    list.appendChild(d);
+  });
+  $('chPanel').style.display = 'flex';
+}
+
+/* ---------- 存档 ---------- */
+function saveProgress(){
+  if (!state.playing || state.finished) return;
+  saveJSON(SAVE_KEY, {
+    stack: state.stack,
+    chars: state.chars,
+    bg: state.bg
+  });
+}
+function clearProgress(){ localStorage.removeItem(SAVE_KEY); }
+function hasProgress(){ return !!localStorage.getItem(SAVE_KEY); }
+
+/* ---------- 执行 ---------- */
+function showDlg(){ dlg.style.display = 'block'; }
+function run(){
+  // 处理无须停顿的步骤，直到遇到需要展示/等待的步骤
+  while (true){
+    var step = curStep();
+    if (step === undefined){
+      state.stack.pop();
+      if (!state.stack.length){ onScriptEnd(); return; }
+      curFrame().i++; // 越过 choice 步骤本身
+      continue;
+    }
+    if (step === null){ onScriptEnd(); return; }
+    switch (step.t){
+      case 'bg': setBg(step.img); curFrame().i++; continue;
+      case 'full': hideAll(); setBg(step.img); curFrame().i++; continue;
+      case 'show': showChar(step.c, step.e, step.p||'c'); curFrame().i++; continue;
+      case 'hideall': hideAll(); curFrame().i++; continue;
+      case 'relic': gainRelic(step.id); curFrame().i++; continue;
+      case 'audio':
+        if (step.act === 'nb_on'){ nbMode = true; applyBgm(); try{ nb.currentTime = 0; var pr = nb.play(); if (pr && pr.catch) pr.catch(function(){}); }catch(e){} }
+        if (step.act === 'nb_off'){ nbMode = false; applyBgm(); }
+        curFrame().i++; continue;
+      case 'ch': {
+        if (step.n > state.maxChapter){ state.maxChapter = step.n; localStorage.setItem(CH_KEY, String(step.n)); }
+        curFrame().i++;
+        showChapterCard(step.n);
+        saveProgress();
+        return;
+      }
+      case 'choice': showChoice(step); saveProgress(); return;
+      case 'end': curFrame().i++; onScriptEnd(); return;
+      case 'n':
+        nameTag.style.display = 'none';
+        if (step.c) showChar(step.c, step.e, step.p||'c'); else { state.speaking = null; renderChars(); }
+        showDlg(); typeText(step.x, false);
+        saveProgress();
+        return;
+      case 's':
+        nameTag.textContent = step.w;
+        nameTag.style.display = 'block';
+        if (step.c){ showChar(step.c, step.e, step.p||'c'); }
+        else { state.speaking = null; renderChars(); }
+        showDlg(); typeText(step.x, !!step.letter);
+        saveProgress();
+        return;
+      default: curFrame().i++; continue;
+    }
+  }
+}
+function showChapterCard(n){
+  var ch = CHAPTERS[n];
+  chCard.querySelector('.no').textContent = ch.title === '序章' ? '序 章' : ch.title.split('').join(' ');
+  chCard.querySelector('.ti').textContent = ch.sub;
+  chCard.querySelector('.sub').textContent = '《 红 绣 花 》';
+  chCard.style.display = 'flex';
+  requestAnimationFrame(function(){ chCard.style.opacity = '1'; });
+  var dismissed = false;
+  var dismiss = function(){
+    if (dismissed) return; dismissed = true;
+    chCard.removeEventListener('click', dismiss);
+    chCard.style.opacity = '0';
+    setTimeout(function(){ chCard.style.display = 'none'; run(); }, 850);
+  };
+  chCard.addEventListener('click', dismiss);
+  setTimeout(dismiss, 3400);
+}
+function showChoice(step){
+  state.awaitingChoice = true;
+  choiceQ.textContent = step.q || '';
+  choiceOpts.innerHTML = '';
+  step.opts.forEach(function(opt, idx){
+    var b = document.createElement('button');
+    b.className = 'opt'; b.textContent = opt.label;
+    b.addEventListener('click', function(ev){
+      ev.stopPropagation();
+      choiceLayer.style.display = 'none';
+      state.awaitingChoice = false;
+      var f = curFrame();
+      state.stack.push({path: f.path.concat([f.i, idx]), i: 0});
+      run();
+    });
+    choiceOpts.appendChild(b);
+  });
+  choiceLayer.style.display = 'flex';
+}
+function onScriptEnd(){
+  state.finished = true;
+  clearProgress();
+  dlg.style.display = 'none';
+  $('topbar').style.display = 'none';
+  $('endScr').style.display = 'flex';
+}
+
+/* ---------- 推进 ---------- */
+$('stage').addEventListener('click', function(){
+  if (!state.playing || state.finished || state.awaitingChoice) return;
+  if (chCard.style.display === 'flex') return;
+  if (state.typing){ finishType(); return; }
+  var f = curFrame(); if (!f) return;
+  f.i++;
+  run();
+});
+
+/* ---------- 界面切换 ---------- */
+function enterGame(){
+  $('titleScr').style.display = 'none';
+  $('endScr').style.display = 'none';
+  $('topbar').style.display = 'flex';
+  state.playing = true; state.finished = false;
+  startBgm();
+}
+function startAtChapter(n){
+  state.stack = [{path: [], i: chapterStartIndex(n)}];
+  state.chars = {}; state.bg = null; hideAll();
+  enterGame();
+  run();
+}
+function goTitle(){
+  state.playing = false;
+  dlg.style.display = 'none';
+  $('topbar').style.display = 'none';
+  $('endScr').style.display = 'none';
+  $('titleScr').style.display = 'flex';
+  refreshTitle();
+}
+function refreshTitle(){
+  $('btnContinue').classList.toggle('disabled', !hasProgress());
+}
+$('btnStart').addEventListener('click', function(){ clearProgress(); startAtChapter(0); });
+$('btnContinue').addEventListener('click', function(){
+  var sv = loadJSON(SAVE_KEY, null);
+  if (!sv){ return; }
+  state.stack = sv.stack; state.chars = sv.chars || {}; state.bg = null;
+  enterGame();
+  if (sv.bg) setBg(sv.bg);
+  renderChars();
+  run();
+});
+$('btnTitleChapters').addEventListener('click', openChapters);
+$('btnTitleRelics').addEventListener('click', openRelics);
+$('btnRelics').addEventListener('click', function(ev){ ev.stopPropagation(); openRelics(); });
+$('btnChapters').addEventListener('click', function(ev){ ev.stopPropagation(); openChapters(); });
+$('btnTitle').addEventListener('click', function(ev){ ev.stopPropagation(); saveProgress(); goTitle(); });
+$('btnEndRelics').addEventListener('click', openRelics);
+$('btnEndTitle').addEventListener('click', goTitle);
+document.querySelectorAll('[data-close]').forEach(function(b){
+  b.addEventListener('click', function(){ b.closest('.panel').style.display = 'none'; });
+});
+document.querySelectorAll('.panel').forEach(function(p){
+  p.addEventListener('click', function(ev){ ev.stopPropagation(); });
+});
+
+refreshTitle();
+$('titleScr').style.display = 'flex';
+})();
+</script>
+</body>
+</html>
